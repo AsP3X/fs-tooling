@@ -93,12 +93,12 @@ describe('mergeFilterList builtins', () => {
     const pending = list.find((r) => r.id === 'pending-3');
     const third = list.find((r) => r.id === 'w3p');
     expect(open?.criteria.statusPattern).toBe(DEFAULT_PATTERNS.statusOpen);
-    expect(idle?.matchMode).toBe('and');
-    expect(idle?.criteria.statusPattern).toBe(DEFAULT_PATTERNS.statusOpen);
+    expect(idle?.criteria.idleDays).toBe(6);
+    expect(idle?.criteria.statusPattern).toBeUndefined();
     expect(pending?.criteria.statusPattern).toBe(DEFAULT_PATTERNS.statusPending);
     expect(third?.criteria.statusPattern).toBe(DEFAULT_PATTERNS.statusThirdParty);
     expect(prefilledStatusPattern(open!)).toBe(DEFAULT_PATTERNS.statusOpen);
-    expect(prefilledStatusPattern(idle!)).toBe(DEFAULT_PATTERNS.statusOpen);
+    expect(prefilledStatusPattern(idle!)).toBe('');
     const urgent = list.find((r) => r.id === 'urgent');
     const high = list.find((r) => r.id === 'high');
     const unassigned = list.find((r) => r.id === 'unassigned');
@@ -123,16 +123,26 @@ describe('mergeFilterList builtins', () => {
     expect(firstMatchingFilter(item({ idleDays: 0, status: 'Open' }), page, 'tickets')?.id).toBe('open-idle');
   });
 
-  it('migrates the previous canonical order so Idle 6d sits above Open', () => {
+  it.each([
+    ['Open above Idle', ['urgent', 'escalated', 'overdue', 'unassigned', 'high', 'open-idle', 'w3p', 'pending-3', 'idle-6']],
+    ['Idle above 3rd party', ['urgent', 'escalated', 'overdue', 'unassigned', 'high', 'idle-6', 'open-idle', 'w3p', 'pending-3']],
+  ])('migrates an earlier canonical order (%s)', (_label, ids) => {
     const stored = defaultPage({
-      filters: [
-        'urgent', 'escalated', 'overdue', 'unassigned', 'high',
-        'open-idle', 'w3p', 'pending-3', 'idle-6',
-      ].map((id) => rule({ id, name: id, builtin: true, enabled: id === 'idle-6' })),
+      filters: ids.map((id) => rule({ id, name: id, builtin: true, enabled: id === 'idle-6' })),
     });
-    expect(mergeFilterList(stored, 'tickets').filter((r) => r.builtin).map((r) => r.id)).toEqual([...CANONICAL_TICKET_FILTERS]);
-    expect(mergeFilterList(stored, 'tickets').map((r) => r.id).indexOf('idle-6'))
-      .toBeLessThan(mergeFilterList(stored, 'tickets').map((r) => r.id).indexOf('open-idle'));
+    const order = mergeFilterList(stored, 'tickets').map((r) => r.id);
+    expect(order).toEqual([...CANONICAL_TICKET_FILTERS]);
+    expect(order.indexOf('idle-6')).toBeLessThan(order.indexOf('open-idle'));
+    expect(order.indexOf('w3p')).toBeLessThan(order.indexOf('idle-6'));
+    expect(order.indexOf('pending-3')).toBeLessThan(order.indexOf('idle-6'));
+  });
+
+  it('3rd party and Pending keep their color on stale tickets; Idle catches the rest', () => {
+    const page = defaultPage({ filters: mergeFilterList(defaultPage(), 'tickets').map((r) => ({ ...r, enabled: true })) });
+    expect(firstMatchingFilter(item({ idleDays: 7, status: 'Waiting for third party' }), page, 'tickets')?.id).toBe('w3p');
+    expect(firstMatchingFilter(item({ idleDays: 7, status: 'Pending' }), page, 'tickets')?.id).toBe('pending-3');
+    expect(firstMatchingFilter(item({ idleDays: 7, status: 'Waiting for resolution' }), page, 'tickets')?.id).toBe('idle-6');
+    expect(firstMatchingFilter(item({ idleDays: 2, status: 'Waiting for resolution' }), page, 'tickets')).toBeNull();
   });
 
   it('lets a more specific enabled filter win over Idle', () => {
@@ -208,12 +218,13 @@ describe('mergeFilterList builtins', () => {
     expect(ruleMatches(item({ dueText: 'Overdue', dueIn: null }), dueOnly, 'tickets')).toBe(true);
   });
 
-  it('Idle 6d matches Open (locale regex) only when idle is at least 6d', () => {
+  it('Idle 6d matches any status once last modified at least 6d ago', () => {
     const idle = mergeFilterList(defaultPage(), 'tickets').find((r) => r.id === 'idle-6');
     if (!idle) throw new Error('missing idle-6');
     expect(ruleMatches(item({ idleDays: 10, status: 'Open' }), idle, 'tickets')).toBe(true);
-    expect(ruleMatches(item({ idleDays: 10, status: 'Offen' }), idle, 'tickets')).toBe(true);
-    expect(ruleMatches(item({ idleDays: 10, status: 'Pending' }), idle, 'tickets')).toBe(false);
+    expect(ruleMatches(item({ idleDays: 10, status: 'Pending' }), idle, 'tickets')).toBe(true);
+    expect(ruleMatches(item({ idleDays: 7.8, status: 'Waiting for resolution' }), idle, 'tickets')).toBe(true);
+    expect(ruleMatches(item({ idleDays: 5.9, status: 'Waiting for resolution' }), idle, 'tickets')).toBe(false);
     expect(ruleMatches(item({ idleDays: 0, status: 'Open' }), idle, 'tickets')).toBe(false);
   });
 
@@ -268,8 +279,7 @@ describe('forkFromBuiltin', () => {
     expect(restored?.id).toBe('idle-6');
     expect(restored?.builtin).toBe(true);
     expect(restored?.criteria.idleDays).toBe(6);
-    expect(restored?.criteria.statusPattern).toBe(DEFAULT_PATTERNS.statusOpen);
-    expect(restored?.matchMode).toBe('and');
+    expect(restored?.criteria.statusPattern).toBeUndefined();
     expect(restored?.enabled).toBe(fork.enabled);
   });
 });

@@ -378,16 +378,6 @@ registerFilterPage({
       id: 'high', name: 'High', builtin: true, color: '#e65100', matchMode: 'or',
       criteria: { priorities: [3], priorityPattern: DEFAULT_PATTERNS.priorityHigh },
     }),
-    // Human: Idle 6d is Open (locale regex) AND idle ≥6d. Sits above Open so stale Open is not swallowed.
-    // Agent: WRITES statusPattern from DEFAULT_PATTERNS.statusOpen. matchMode must stay 'and'.
-    makeRule({
-      id: 'idle-6', name: 'Idle 6d', builtin: true, enabled: true, color: '#e65100', matchMode: 'and',
-      criteria: { idleDays: 6, statusPattern: DEFAULT_PATTERNS.statusOpen },
-    }),
-    makeRule({
-      id: 'open-idle', name: 'Open', builtin: true, color: '#c62828', matchMode: 'or',
-      criteria: { statusPattern: DEFAULT_PATTERNS.statusOpen },
-    }),
     makeRule({
       id: 'w3p', name: '3rd party', builtin: true, color: '#1565c0', matchMode: 'and',
       criteria: { idleDays: 3, statusPattern: DEFAULT_PATTERNS.statusThirdParty },
@@ -395,6 +385,18 @@ registerFilterPage({
     makeRule({
       id: 'pending-3', name: 'Pending 3d', builtin: true, color: '#6a1b9a', matchMode: 'and',
       criteria: { idleDays: 3, statusPattern: DEFAULT_PATTERNS.statusPending },
+    }),
+    // Human: Idle 6d is last-modified only: any status, idle ≥6d. Views without an "Open" status (Pending,
+    // Waiting for …) must still highlight stale tickets. Below 3rd party / Pending so those keep their color,
+    // above Open so a stale Open ticket shows as idle.
+    // Agent: No statusPattern on purpose. Single dimension, so matchMode is moot.
+    makeRule({
+      id: 'idle-6', name: 'Idle 6d', builtin: true, enabled: true, color: '#e65100', matchMode: 'or',
+      criteria: { idleDays: 6 },
+    }),
+    makeRule({
+      id: 'open-idle', name: 'Open', builtin: true, color: '#c62828', matchMode: 'or',
+      criteria: { statusPattern: DEFAULT_PATTERNS.statusOpen },
     }),
   ],
 });
@@ -466,7 +468,6 @@ const PATTERN_HINT =
 
 const BUILTIN_FIELD_PATTERNS: Record<string, FilterPatternSpec> = {
   'open-idle': { field: 'statusPattern', source: DEFAULT_PATTERNS.statusOpen, label: 'Status regex', hint: PATTERN_HINT, group: 'status' },
-  'idle-6': { field: 'statusPattern', source: DEFAULT_PATTERNS.statusOpen, label: 'Status regex', hint: PATTERN_HINT, group: 'status' },
   'pending-3': { field: 'statusPattern', source: DEFAULT_PATTERNS.statusPending, label: 'Status regex', hint: PATTERN_HINT, group: 'status' },
   w3p: { field: 'statusPattern', source: DEFAULT_PATTERNS.statusThirdParty, label: 'Status regex', hint: PATTERN_HINT, group: 'status' },
   'await-3': { field: 'statusPattern', source: DEFAULT_PATTERNS.statusAwaitingInfo, label: 'Status regex', hint: PATTERN_HINT, group: 'status' },
@@ -510,10 +511,10 @@ export function prefilledStatusPattern(rule: FilterRule): string {
   return prefilledFilterPattern(rule);
 }
 
-/** First enabled match wins — Idle 6d (Open AND stale) sits above Open so it is not swallowed. */
+/** First enabled match wins — 3rd party / Pending keep their color, Idle 6d (any status) sits above Open. */
 export const CANONICAL_TICKET_FILTERS = [
   'urgent', 'escalated', 'overdue', 'unassigned', 'high',
-  'idle-6', 'open-idle', 'w3p', 'pending-3',
+  'w3p', 'pending-3', 'idle-6', 'open-idle',
 ] as const;
 
 export const CANONICAL_JOURNEY_FILTERS = [
@@ -530,6 +531,12 @@ const PREV_CANONICAL_TICKET_FILTERS = [
   'open-idle', 'w3p', 'pending-3', 'idle-6',
 ] as const;
 
+/** Canonical while Idle 6d required Open. Idle sat above 3rd party / Pending, which it would now swallow. */
+const OPEN_IDLE_CANONICAL_TICKET_FILTERS = [
+  'urgent', 'escalated', 'overdue', 'unassigned', 'high',
+  'idle-6', 'open-idle', 'w3p', 'pending-3',
+] as const;
+
 const LEGACY_JOURNEY_FILTERS = [
   'idle-7', 'await-3', 'proc-14', 'low-prog', 'start-soon', 'internal', 'started',
 ] as const;
@@ -539,7 +546,7 @@ function sameIdSeq(ids: string[], expected: readonly string[]): boolean {
 }
 
 /** Reorder a known all-default list to canonical importance. Custom order is left alone. */
-// Agent: READS LEGACY_* and PREV_CANONICAL_TICKET_FILTERS. RETURNS list unchanged when a custom rule is present.
+// Agent: READS LEGACY_*, PREV_CANONICAL_* and OPEN_IDLE_CANONICAL_*. RETURNS list unchanged when a custom rule is present.
 export function applyCanonicalFilterOrder(list: FilterRule[], moduleId: ModuleId): FilterRule[] {
   if (list.some((r) => !r.builtin)) return list;
   const canonical = moduleId === 'journeys' ? CANONICAL_JOURNEY_FILTERS : CANONICAL_TICKET_FILTERS;
@@ -548,7 +555,7 @@ export function applyCanonicalFilterOrder(list: FilterRule[], moduleId: ModuleId
   if (sameIdSeq(ids, canonical)) return list;
   const prior = moduleId === 'journeys'
     ? [legacy]
-    : [legacy, PREV_CANONICAL_TICKET_FILTERS];
+    : [legacy, PREV_CANONICAL_TICKET_FILTERS, OPEN_IDLE_CANONICAL_TICKET_FILTERS];
   if (!prior.some((seq) => sameIdSeq(ids, seq))) return list;
   const byId = new Map(list.map((r) => [r.id, r]));
   return canonical.map((id) => byId.get(id)).filter((r): r is FilterRule => !!r);
@@ -733,8 +740,8 @@ export function mergeFilterList(page: PageSettings, moduleId: ModuleId): FilterR
         list.forEach((r) => { r.enabled = false; });
         list.push(live);
       } else if (idle && page.matchMode === 'and' && !(page.statuses || []).length && (page.days || 0) > 0) {
-        // Human: A saved "idle N days, any status" recipe must not become Idle 6d, which also requires Open.
-        // Agent: criteriaEqual ignores statusPattern, so this AND + empty-tag shape looked like the builtin. WRITES a custom rule.
+        // Human: A saved "idle N days, any status" recipe stays the user's own rule instead of folding into Idle 6d.
+        // Agent: AND + empty-tag shape matches the builtin's criteria. WRITES a custom rule.
         list.forEach((r) => { r.enabled = false; });
         list.push(live);
       } else if (idle && page.color && asColor(page.color, idle.color) !== idle.color) {

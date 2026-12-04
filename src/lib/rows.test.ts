@@ -104,6 +104,30 @@ describe('collectRows', () => {
     expect(row.status).toBe('Open');
   });
 
+  // Human: Ticket views with a separate "State" column. The status lives in .status-result and the trigger
+  // only says "Select ticket status". "Requester responded" in state-cell must not become the status.
+  it('reads the status dropdown when a separate State column is present', () => {
+    document.body.innerHTML = `
+      <table>
+        <tbody>
+          <tr class="et-tr">
+            <td data-name="ticket_subject"><a class="subject-cell" href="/a/tickets/3">Hi</a></td>
+            <td data-name="state"><div data-test-id="state-cell" class="state-customer_responded ember-badge ellipsis" title="Requester responded">Requester responded</div></td>
+            <td data-name="status"><div class="status-list-wrapper"><div data-test-id="status-dropdown">
+              <div role="button" class="ember-basic-dropdown-trigger status-list-trigger" aria-label="Select ticket status">
+                <span class="ellipsis status-result" title="Waiting for resolution"> Waiting for resolution </span>
+              </div>
+            </div></div></td>
+            <td data-name="updated_at_date"><span data-test-id="date-cell" title="01 Sep, 2026, 12:00">1 Sep</span></td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    const [row] = collectRows(document, NOW);
+    expect(row.status).toBe('Waiting for resolution');
+    expect(row.idleFromStatus).toBe(false);
+  });
+
   it('reads a plain status cell without a title attribute', () => {
     document.body.innerHTML = `
       <table>
