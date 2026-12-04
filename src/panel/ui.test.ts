@@ -372,6 +372,67 @@ describe('dock while a side dialog is open', () => {
   });
 });
 
+// Human: The panel is tall on a ticket list and short on a ticket page. A panel parked at the bottom of the
+// list must open at the bottom of a new tab too, not at the list's top coordinate.
+describe('dock across views of different height', () => {
+  let panelH = 700;
+  function fakeHeight(m: Mounted): void {
+    const rect = (left: number, top: number): DOMRect => ({
+      left, top, width: 320, height: panelH, right: left + 320, bottom: top + panelH, x: left, y: top, toJSON: () => ({}),
+    } as DOMRect);
+    const box = (): DOMRect => rect(parseFloat(m.host.style.left) || 0, parseFloat(m.host.style.top) || 0);
+    [m.host, m.$('chromeRow'), m.$('panel')].forEach((el) => {
+      Object.defineProperty(el, 'getBoundingClientRect', { configurable: true, value: box });
+    });
+  }
+
+  beforeEach(() => {
+    window.innerWidth = 1400;
+    window.innerHeight = 900;
+    panelH = 700;
+  });
+
+  it('a panel dragged to the bottom on the list opens at the bottom of a shorter view', async () => {
+    showList('tickets');
+    assignRoot({ x: 20, y: 100 });
+    const list = mount();
+    fakeHeight(list);
+    window.dispatchEvent(new Event('resize'));
+    drag(list.$('dragHandle'), 0, 80);
+    await tick();
+    expect(list.host.style.top).toBe('180px');
+    window.__sthPanelTeardown?.();
+    list.host.remove();
+
+    // New tab on a ticket page: same saved settings, a 300px panel.
+    panelH = 300;
+    document.body.innerHTML = '';
+    const ticket = mount();
+    fakeHeight(ticket);
+    window.dispatchEvent(new Event('resize'));
+    expect(ticket.host.style.top).toBe(`${900 - 300 - 20}px`);
+  });
+
+  it('a panel docked near the top keeps its top when the view is shorter', async () => {
+    showList('tickets');
+    assignRoot({ x: 20, y: 100 });
+    const list = mount();
+    panelH = 300;
+    fakeHeight(list);
+    window.dispatchEvent(new Event('resize'));
+    drag(list.$('dragHandle'), 0, 20);
+    await tick();
+    window.__sthPanelTeardown?.();
+    list.host.remove();
+
+    panelH = 200;
+    const ticket = mount();
+    fakeHeight(ticket);
+    window.dispatchEvent(new Event('resize'));
+    expect(ticket.host.style.top).toBe('120px');
+  });
+});
+
 describe('date range', () => {
   async function mountWithKey(moduleId: ModuleId = 'tickets'): Promise<Mounted> {
     getApiKey.mockResolvedValue('abcd1234');

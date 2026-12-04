@@ -49,7 +49,7 @@ A from–to **date range** (`startFrom` / `startTo`) is a separate overlay, not 
 
 | Key | Where | Contents |
 |-----|--------|----------|
-| `sth-settings-v2` | Page `localStorage` | Module, expanded panel `x`/`y`, collapsed FAB `fabX`/`fabY`, per-page filters/views |
+| `sth-settings-v2` | Page `localStorage` | Module, expanded panel `x`/`y` (plus `yBottom`, the bottom gap when docked in the lower half), collapsed FAB `fabX`/`fabY`, per-page filters/views |
 | `sth-history-v2` | Page `localStorage` | Legacy list-snapshot history (no longer written) |
 | `sth-ops-v1` | Page `localStorage` | Ticket ops ledger: ticket ids, status labels, timestamps, assignment-to-self flags. No names or subjects. |
 | `sth.apiKey` | Extension `chrome.storage.local` (service worker) | Freshservice API key. Never written to page storage. |

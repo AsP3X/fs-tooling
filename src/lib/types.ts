@@ -97,6 +97,11 @@ export interface Settings {
   /** Top-left of the expanded panel. */
   x: number | null;
   y: number | null;
+  /**
+   * Gap from the expanded panel's bottom edge to the window bottom, saved when it is docked in the lower half.
+   * Null when docked to the top. Wins over y, because the panel's height differs between list and ticket views.
+   */
+  yBottom: number | null;
   /** Top-left of the collapsed FAB. Independent of x/y so collapse returns to the last FAB dock. */
   fabX: number | null;
   fabY: number | null;

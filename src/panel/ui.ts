@@ -15,7 +15,7 @@ import { collectRows } from '../lib/rows';
 import { clearApiKey, getApiKey, hasExtensionRuntime, maskApiKey, setApiKey } from '../lib/secrets';
 import { assignRoot, getLastMarkedUrls, getLastRangeMeta, getLastRangeResults, getLastStats, getModuleId, getSettings, hasApiKeyPresent, page, patchPage, patchRoot, setApiKeyPresent, setLastRangeResults, setModuleId } from '../lib/state';
 import { escapeHtml } from '../lib/text';
-import type { FilterRule, ModuleId, ModuleSetting, PageSettings, SortDir, SortKey } from '../lib/types';
+import type { FilterRule, ModuleId, ModuleSetting, PageSettings, Settings, SortDir, SortKey } from '../lib/types';
 import { markTickets, openMarked } from '../page/paint';
 import { trackCurrentTicket } from '../page/ops-track';
 import { runtime } from '../page/runtime';
@@ -290,14 +290,29 @@ export function initPanel(host: HTMLElement, shadow: ShadowRoot): void {
     host.style.bottom = 'auto';
     return p;
   }
-  // Human: Collapsed uses fabX/fabY; expanded uses x/y. Unset dock → default lower-left.
-  // Agent: READS settings.collapsed + dock coords. WRITES host left/top, or left/bottom when that dock is unset.
+  // Human: Bottom gap for a panel docked in the lower half, so it stays at the bottom when its height changes
+  // (tall on a ticket list, short on a ticket page). Null when it sits in the upper half.
+  // Agent: READS the host box (its bottom is the main panel's bottom; the row aligns flex-end) and, with a side
+  // dialog open, the main panel's box for the half test. RETURNS a value for settings.yBottom.
+  function bottomGap(): number | null {
+    const box = host.getBoundingClientRect();
+    const main = sideOpen() ? panel.getBoundingClientRect() : box;
+    if ((main.top + main.bottom) / 2 <= window.innerHeight / 2) return null;
+    return Math.max(0, window.innerHeight - box.bottom);
+  }
+  // Human: Where the saved dock puts the host's top-left. Expanded and bottom-docked: from the bottom gap.
+  // Agent: READS settings.collapsed, x/y, yBottom, fabX/fabY and the host height. RETURNS null when unset.
+  function savedDock(settings: Settings): { x: number; y: number } | null {
+    if (settings.collapsed) return savedPoint(settings.fabX, settings.fabY);
+    const dock = savedPoint(settings.x, settings.y);
+    if (!dock || settings.yBottom == null) return dock;
+    return { x: dock.x, y: window.innerHeight - host.getBoundingClientRect().height - settings.yBottom };
+  }
+  // Human: Collapsed uses fabX/fabY; expanded uses x/y (or the bottom gap). Unset dock → default lower-left.
+  // Agent: READS settings via savedDock. WRITES host left/top, or left/bottom when that dock is unset.
   function applySavedPosition(): void {
-    const settings = getSettings();
-    const dock = settings.collapsed
-      ? savedPoint(settings.fabX, settings.fabY)
-      : savedPoint(settings.x, settings.y);
     void host.offsetWidth;
+    const dock = savedDock(getSettings());
     if (dock) placeAt(dock.x, dock.y);
     else placeDefault();
   }
@@ -631,7 +646,7 @@ export function initPanel(host: HTMLElement, shadow: ShadowRoot): void {
         placeAt(origX + dx, origY + dy);
         const dock = dockPoint();
         if (getSettings().collapsed) assignRoot({ fabX: dock.x, fabY: dock.y });
-        else assignRoot({ x: dock.x, y: dock.y });
+        else assignRoot({ x: dock.x, y: dock.y, yBottom: bottomGap() });
         const main = panel.getBoundingClientRect();
         panelPin = { x: main.left, y: main.top };
       };
@@ -641,7 +656,7 @@ export function initPanel(host: HTMLElement, shadow: ShadowRoot): void {
         if (!moved) return;
         const s = getSettings();
         if (s.collapsed) patchRoot({ fabX: s.fabX, fabY: s.fabY });
-        else patchRoot({ x: s.x, y: s.y });
+        else patchRoot({ x: s.x, y: s.y, yBottom: s.yBottom });
         setTimeout(() => { didDrag.current = false; }, 0);
       };
       const offMove = listen(window, 'pointermove', onMove as EventListener);
@@ -924,9 +939,7 @@ export function initPanel(host: HTMLElement, shadow: ShadowRoot): void {
       return;
     }
     const settings = getSettings();
-    const dock = settings.collapsed
-      ? savedPoint(settings.fabX, settings.fabY)
-      : savedPoint(settings.x, settings.y);
+    const dock = savedDock(settings);
     if (!dock) return;
     const p = placeAt(dock.x, dock.y);
     if (!settings.collapsed && (settingsOpen || resultsOpen)) return;

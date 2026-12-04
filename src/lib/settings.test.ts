@@ -130,4 +130,14 @@ describe('loadSettings', () => {
     expect(s.fabX).toBeNull();
     expect(s.fabY).toBeNull();
   });
+
+  // Human: Docks saved before yBottom existed stay top-anchored; a gap without a panel point is dropped.
+  it('reads yBottom only alongside a complete panel point', () => {
+    storage.setItem(STORAGE_KEY, JSON.stringify({ x: 20, y: 180 }));
+    expect(loadSettings(storage).yBottom).toBeNull();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ x: 20, y: 180, yBottom: 20 }));
+    expect(loadSettings(storage).yBottom).toBe(20);
+    storage.setItem(STORAGE_KEY, JSON.stringify({ x: null, y: null, yBottom: 20 }));
+    expect(loadSettings(storage).yBottom).toBeNull();
+  });
 });

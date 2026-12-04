@@ -54,6 +54,7 @@ export function normalizeSettings(raw: Settings): Settings {
     ...raw,
     x: panel ? panel.x : null,
     y: panel ? panel.y : null,
+    yBottom: panel ? finiteCoord(raw.yBottom) : null,
     fabX: fab ? fab.x : null,
     fabY: fab ? fab.y : null,
     tickets: normalizePage(raw.tickets, 'tickets'),

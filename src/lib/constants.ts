@@ -100,6 +100,7 @@ export function defaultSettings(): Settings {
     collapsed: false,
     x: null,
     y: null,
+    yBottom: null,
     fabX: null,
     fabY: null,
     uiOpen: {},
