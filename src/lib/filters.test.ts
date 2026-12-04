@@ -307,6 +307,29 @@ describe('mergeFilterList', () => {
     expect(list.some((r) => r.id === 'idle-6')).toBe(false);
     expect(list.some((r) => r.sourceId === 'idle-6' && r.criteria.idleDays === 12)).toBe(true);
   });
+
+  // Human: A fork saved while Idle 6d still required Open carries the stock Open regex. It must match any status now.
+  it('drops the inherited Open regex from an Idle 6d fork so Pending / Waiting tickets highlight', () => {
+    const fork = rule({
+      id: 'f-old', name: 'Idle 6d', sourceId: 'idle-6', matchMode: 'and',
+      criteria: { idleDays: 6, statusPattern: DEFAULT_PATTERNS.statusOpen },
+    });
+    const list = mergeFilterList(defaultPage({ filters: [fork] }), 'tickets');
+    const migrated = list.find((r) => r.id === 'f-old');
+    expect(migrated?.criteria.statusPattern).toBeUndefined();
+    expect(migrated?.criteria.idleDays).toBe(6);
+    expect(ruleMatches(item({ idleDays: 7, status: 'Pending' }), migrated!, 'tickets')).toBe(true);
+    expect(ruleMatches(item({ idleDays: 2, status: 'Pending' }), migrated!, 'tickets')).toBe(false);
+  });
+
+  it('keeps a status regex the user wrote on an Idle 6d fork', () => {
+    const fork = rule({
+      id: 'f-own', name: 'Idle pending', sourceId: 'idle-6', matchMode: 'and',
+      criteria: { idleDays: 6, statusPattern: 'pending' },
+    });
+    const list = mergeFilterList(defaultPage({ filters: [fork] }), 'tickets');
+    expect(list.find((r) => r.id === 'f-own')?.criteria.statusPattern).toBe('pending');
+  });
 });
 
 describe('duplicateFilter', () => {

@@ -764,7 +764,7 @@ export function mergeFilterList(page: PageSettings, moduleId: ModuleId): FilterR
         color: asColor(row.color, builtin.color),
       });
     } else {
-      out.push({ ...row, builtin: false });
+      out.push(dropStaleIdleOpen({ ...row, builtin: false }));
     }
     seen.add(row.id);
   });
@@ -773,6 +773,19 @@ export function mergeFilterList(page: PageSettings, moduleId: ModuleId): FilterR
     out.push(b);
   });
   return applyCanonicalFilterOrder(out, moduleId);
+}
+
+/**
+ * Idle 6d used to require Open. A fork saved back then copied the stock Open regex, so it still skips Pending /
+ * Waiting for … tickets. Drop that inherited regex; a pattern the user wrote stays.
+ */
+// Agent: READS sourceId and criteria.statusPattern. WRITES a copy without statusPattern only on an exact stock match.
+function dropStaleIdleOpen(rule: FilterRule): FilterRule {
+  if (rule.sourceId !== 'idle-6') return rule;
+  if (String(rule.criteria.statusPattern || '').trim() !== DEFAULT_PATTERNS.statusOpen) return rule;
+  const criteria = { ...rule.criteria };
+  delete criteria.statusPattern;
+  return { ...rule, criteria };
 }
 
 /** First save of a default creates a custom copy in the same slot. */
